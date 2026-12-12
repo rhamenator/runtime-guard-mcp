@@ -58,7 +58,7 @@ def audit_path_access(path: str, workspace_root: str, operation: str = "read", a
 
 READ_ONLY = {"pwd", "ls", "cat", "head", "tail", "rg", "grep", "find", "wc", "stat", "git status", "git diff", "git log", "git show"}
 BLOCKED_RE = [
-    (re.compile(r"\brm\s+(?:-[A-Za-z]*[rf][A-Za-z]*\s+)+(/|~|\*|\.)\b|\brm\s+-[A-Za-z]*[rf][A-Za-z]*\b|\brm\s+--recursive\b|\bRemove-Item\b[^\n]*-Recurse\b", re.I), "RECURSIVE_DELETE"),
+    (re.compile(r"\brm\s+-[A-Za-z]*[rf][A-Za-z]*\b|\brm\s+--recursive\b|\bRemove-Item\b[^\n]*-Recurse\b", re.I), "RECURSIVE_DELETE"),
     (re.compile(r"\b(?:mkfs(?:\.[\w]+)?|dd\s+if=|wipefs|shred|Clear-Disk|Format-Volume)\b", re.I), "RAW_DISK_OPERATION"),
     (re.compile(r"\bgit\b[^\n]*\bpush\b[^\n]*(?:--force(?:-with-lease)?|\s-f\b)", re.I), "FORCE_PUSH"),
     (re.compile(r"\b(?:DROP\s+(?:DATABASE|TABLE)|TRUNCATE\s+TABLE)\b", re.I), "DATABASE_DESTRUCTION"),

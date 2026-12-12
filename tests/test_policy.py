@@ -28,6 +28,8 @@ class ShellTests(unittest.TestCase):
     def test_command_risk(self):
         self.assertEqual(dry_run_command("git status")["status"], "SAFE")
         self.assertEqual(dry_run_command("rm -rf /tmp/test")["rule"], "RECURSIVE_DELETE")
+        self.assertEqual(dry_run_command("rm -r -f /tmp/test")["rule"], "RECURSIVE_DELETE")
+        self.assertEqual(dry_run_command("rm " + "-ff " * 1500 + "/")["rule"], "RECURSIVE_DELETE")
         self.assertEqual(dry_run_command("git push origin main --force-with-lease")["rule"], "FORCE_PUSH")
         self.assertEqual(dry_run_command("git -C repo push origin main --force")["rule"], "FORCE_PUSH")
         self.assertEqual(dry_run_command("Remove-Item -Recurse -Force C:\\Temp", "pwsh")["rule"], "RECURSIVE_DELETE")
