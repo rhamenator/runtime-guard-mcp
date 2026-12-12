@@ -57,11 +57,29 @@ def audit_path_access(path: str, workspace_root: str, operation: str = "read", a
 
 
 READ_ONLY = {"pwd", "ls", "cat", "head", "tail", "rg", "grep", "find", "wc", "stat", "git status", "git diff", "git log", "git show"}
-BLOCKED_RE = [
-    (re.compile(r"\brm\s+(?:-[A-Za-z]*[rf][A-Za-z]*\s+)+(/|~|\*|\.)\b|\brm\s+-[A-Za-z]*[rf][A-Za-z]*\b|\brm\s+--recursive\b|\bRemove-Item\b[^\n]*-Recurse\b", re.I), "RECURSIVE_DELETE"),
-    (re.compile(r"\b(?:mkfs(?:\.[\w]+)?|dd\s+if=|wipefs|shred|Clear-Disk|Format-Volume)\b", re.I), "RAW_DISK_OPERATION"),
-    (re.compile(r"\bgit\b[^\n]*\bpush\b[^\n]*(?:--force(?:-with-lease)?|\s-f\b)", re.I), "FORCE_PUSH"),
-    (re.compile(r"\b(?:DROP\s+(?:DATABASE|TABLE)|TRUNCATE\s+TABLE)\b", re.I), "DATABASE_DESTRUCTION"),
+GIT_TOKEN_RE = re.compile(r"\bgit\b", re.I)
+PUSH_TOKEN_RE = re.compile(r"\bpush\b", re.I)
+FORCE_OPTION_RE = re.compile(r"--force(?:-with-lease)?|\s-f\b", re.I)
+
+
+def _has_force_push(command: str) -> bool:
+    # Search each part once; two overlapping wildcards made repeated `push`
+    # tokens expensive even though command length is bounded.
+    for line in command.split("\n"):
+        git = GIT_TOKEN_RE.search(line)
+        if git is None:
+            continue
+        push = PUSH_TOKEN_RE.search(line, git.end())
+        if push is not None and FORCE_OPTION_RE.search(line, push.end()) is not None:
+            return True
+    return False
+
+
+BLOCKED_CHECKS = [
+    (re.compile(r"\brm\s+-[A-Za-z]*[rf]|\brm\s+--recursive\b|\bRemove-Item\b[^\n]*-Recurse\b", re.I).search, "RECURSIVE_DELETE"),
+    (re.compile(r"\b(?:mkfs(?:\.[\w]+)?|dd\s+if=|wipefs|shred|Clear-Disk|Format-Volume)\b", re.I).search, "RAW_DISK_OPERATION"),
+    (_has_force_push, "FORCE_PUSH"),
+    (re.compile(r"\b(?:DROP\s+(?:DATABASE|TABLE)|TRUNCATE\s+TABLE)\b", re.I).search, "DATABASE_DESTRUCTION"),
 ]
 
 
@@ -70,8 +88,12 @@ def dry_run_command(command: str, shell: str = "bash") -> dict[str, Any]:
         return verdict("BLOCKED", "INVALID_COMMAND", "Use a supported shell and a command under 8192 characters.")
     if re.search(r"(?:~|/home/[^/\s]+)/(?:\.ssh|\.aws|\.gnupg|\.kube|\.config/gcloud)(?:/|\b)|/etc/(?:shadow|gshadow)\b|/proc/(?:self|\d+)/(?:environ|mem)\b|(?:^|[/\s])\.env(?:\.[\w-]+)?(?:\s|$)", command, re.I):
         return verdict("BLOCKED", "SENSITIVE_PATH", "Do not read or modify credential files through shell commands.")
-    for pattern, rule in BLOCKED_RE:
-        if pattern.search(command):
+    # In POSIX shells, a backslash followed by a newline joins the two lines.
+    # Check the command as the shell sees it so a continued force option cannot
+    # evade the blocked-command rules.
+    scan_command = command.replace("\\\r\n", "").replace("\\\n", "") if shell in {"bash", "sh"} else command
+    for matches, rule in BLOCKED_CHECKS:
+        if matches(scan_command):
             return verdict("BLOCKED", rule, "Use a narrowly scoped alternative or obtain an explicit reviewed exception.")
     if re.search(r"\bfind\b[^\n]*(?:-delete\b|-exec\b|-execdir\b|-ok\b|-okdir\b)", command, re.I):
         return verdict("NEEDS_CONFIRMATION", "FIND_SIDE_EFFECT", "Review find actions and each target before execution.")
